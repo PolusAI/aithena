@@ -7,18 +7,12 @@ spec:
   selector:
     app: rabbitmq
   ports:
-  - name: amqp
-    port: 5672
-    targetPort: 5672
   - name: amqps
     port: 5671
     targetPort: 5671
   - name: management
     port: 15672
     targetPort: 15672
-  - name: stomp
-    port: 15674
-    targetPort: 15674
   - name: stomp-wss
     port: 15673
     targetPort: 15673
