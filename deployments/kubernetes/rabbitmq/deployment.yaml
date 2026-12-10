@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rabbitmq
+  namespace: box
 spec:
   replicas: 1
   selector:
@@ -12,25 +13,50 @@ spec:
       labels:
         app: rabbitmq
     spec:
+      securityContext:
+        fsGroup: 999                 # rabbitmq uid/gid in the official image
       containers:
       - name: rabbitmq
         image: rabbitmq:4.1.2-management
         ports:
-        - containerPort: 5672  # AMQP port
-        - containerPort: 15672 # Management interface
-        - containerPort: 15674 # Web STOMP plugin
+        - containerPort: 5672        # AMQP (plaintext; removed in lockdown)
+        - containerPort: 5671        # AMQPS
+        - containerPort: 15672       # Management UI/API (cluster-internal only)
+        - containerPort: 15674       # Web-STOMP (plaintext; unreachable after lockdown)
+        - containerPort: 15673       # Web-STOMP over TLS
         env:
-        - name: RABBITMQ_DEFAULT_USER
-          value: "guest"
-        - name: RABBITMQ_DEFAULT_PASS
-          value: "guest"
         - name: HOSTNAME
           value: "my-rabbit"
+        readinessProbe:
+          tcpSocket:
+            port: 5671
+          initialDelaySeconds: 10
+          periodSeconds: 10
         volumeMounts:
         - name: plugins-config
           mountPath: /etc/rabbitmq/enabled_plugins
           subPath: enabled_plugins
+        - name: rabbitmq-config
+          mountPath: /etc/rabbitmq/conf.d/20-aithena.conf
+          subPath: 20-aithena.conf
+        - name: definitions
+          mountPath: /etc/rabbitmq/definitions
+          readOnly: true
+        - name: tls
+          mountPath: /etc/rabbitmq/tls
+          readOnly: true
       volumes:
       - name: plugins-config
         configMap:
           name: rabbitmq-plugins
+      - name: rabbitmq-config
+        configMap:
+          name: rabbitmq-config
+      - name: definitions
+        secret:
+          secretName: rabbitmq-definitions
+          defaultMode: 0440
+      - name: tls
+        secret:
+          secretName: rabbitmq-tls
+          defaultMode: 0440
