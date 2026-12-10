@@ -80,6 +80,18 @@ class DefinitionsTests(unittest.TestCase):
         self.assertTrue(re.fullmatch(clinical["read"], "amq.gen-abc"))
         self.assertIsNone(re.fullmatch(clinical["write"], "ask-aithena-exchange"))
 
+    def test_client_named_temp_queues_allowed(self):
+        # aio-pika >= 9.5 names anonymous queues client-side as amq_<uuid hex>
+        # (seen live: amq_b945b3e375e648349d37d4a3bc7ac1c9); older versions get amq.gen-*.
+        defs = rs.build_definitions(PASSWORDS, include_guest=False)
+        for user in ("clinical-aithena", "ask-aithena-agent"):
+            p = _perm(defs, user)
+            for kind in ("configure", "write", "read"):
+                self.assertTrue(re.fullmatch(p[kind], "amq_b945b3e375e648349d37d4a3bc7ac1c9"), (user, kind))
+                self.assertTrue(re.fullmatch(p[kind], "amq.gen-JzTY20BRgKO"), (user, kind))
+        stomp = _perm(defs, "ask-aithena-stomp")
+        self.assertIsNone(re.fullmatch(stomp["configure"], "amq_b945b3e375e648349d37d4a3bc7ac1c9"))
+
     def test_exchanges(self):
         defs = rs.build_definitions(PASSWORDS, include_guest=False)
         ex = {e["name"]: e for e in defs["exchanges"]}

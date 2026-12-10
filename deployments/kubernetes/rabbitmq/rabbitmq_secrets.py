@@ -43,15 +43,15 @@ USERS: dict[str, dict] = {
     },
     "ask-aithena-agent": {
         "tags": [],
-        "configure": r"^(ask-aithena-.*|amq\.gen-.*)$",
-        "write": r"^(ask-aithena-.*|amq\.gen-.*|amq\.default)$",
-        "read": r"^(ask-aithena-.*|amq\.gen-.*)$",
+        "configure": r"^(ask-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+)$",
+        "write": r"^(ask-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+|amq\.default)$",
+        "read": r"^(ask-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+)$",
     },
     "clinical-aithena": {
         "tags": [],
-        "configure": r"^(clinical-aithena-.*|amq\.gen-.*)$",
-        "write": r"^(clinical-aithena-.*|amq\.gen-.*|amq\.default)$",
-        "read": r"^(clinical-aithena-.*|amq\.gen-.*)$",
+        "configure": r"^(clinical-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+)$",
+        "write": r"^(clinical-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+|amq\.default)$",
+        "read": r"^(clinical-aithena-.*|amq\.gen-.*|amq_[0-9a-f]+)$",
     },
     "ask-aithena-stomp": {
         "tags": [],
