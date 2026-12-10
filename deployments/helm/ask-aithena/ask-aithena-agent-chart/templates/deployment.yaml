@@ -85,7 +85,7 @@ spec:
         - name: PROMPTS_DIR
           value: {{ .Values.env.prompts.directory | quote }}
         - name: RABBITMQ_URL
-          value: "amqp://{{ .Values.rabbitmq.defaultUser }}:{{ .Values.rabbitmq.defaultPass }}@{{ include "ask-aithena-chart.serviceName" (dict "Chart" (dict "Name" "rabbitmq-chart") "Release" .Release) }}-internal:5672/"
+          value: "amqp://{{ required "rabbitmq.defaultUser is required (no default credentials)" .Values.rabbitmq.defaultUser }}:{{ required "rabbitmq.defaultPass is required (no default credentials)" .Values.rabbitmq.defaultPass }}@{{ include "ask-aithena-chart.serviceName" (dict "Chart" (dict "Name" "rabbitmq-chart") "Release" .Release) }}-internal:5672/"
         - name: ARCTIC_HOST
           value: {{ include "ask-aithena-chart.serviceName" (dict "Chart" (dict "Name" "arctic-chart") "Release" .Release) }}
         - name: ARCTIC_PORT

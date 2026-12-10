@@ -24,7 +24,10 @@ spec:
     spec:
       containers:
       - name: api
-        image: polusai/ctaithena-api:latest
+        # Overlay of polusai/ctaithena-api@sha256:d18a4c0d… with RabbitMQ password
+        # redaction in logs (agents/clinical-aithena-agent/Dockerfile.overlay-logredact).
+        # Go back to polusai/ctaithena-api once it is rebuilt from source with that fix.
+        image: localhost:32000/ctaithena-api:d18a4c0-logredact.1
         imagePullPolicy: Always
         ports:
         - containerPort: 8000
@@ -62,6 +65,19 @@ spec:
             secretKeyRef:
               name: clinical-aithena-api-secret
               key: llm_api_key
+        # RabbitMQ (shared box/rabbitmq, AMQPS + per-app user). Secret is created by
+        # deployments/kubernetes/rabbitmq/rabbitmq_secrets.py; never put the URL in api-config.yaml.
+        - name: RABBITMQ_URL
+          valueFrom:
+            secretKeyRef:
+              name: clinical-aithena-api-rabbitmq
+              key: RABBITMQ_URL
+        
+        # Internal CA that signs the RabbitMQ server certificate (deployments/kubernetes/rabbitmq/sync-ca.sh)
+        volumeMounts:
+        - name: aithena-ca
+          mountPath: /etc/aithena-ca
+          readOnly: true
         
         # Health checks
         # Note: The patient matching pipeline can run for 3-5 minutes.
@@ -94,6 +110,11 @@ spec:
           capabilities:
             drop:
             - ALL
+      
+      volumes:
+      - name: aithena-ca
+        configMap:
+          name: aithena-internal-ca
       
       # Pod-level security context
       securityContext:

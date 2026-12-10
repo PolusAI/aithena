@@ -81,7 +81,7 @@ env:
   
   # RabbitMQ configuration
   rabbitmq:
-    url: "amqp://guest:guest@rabbitmq-service:5672/"
+    url: ""  # no default credentials; see deployments/kubernetes/rabbitmq/README.md
   
   # Arctic service configuration
   arctic:
