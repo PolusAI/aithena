@@ -11,7 +11,15 @@ Message broker for real-time status updates:
 
 There is **no `guest` user** and **no plaintext AMQP**. The browser never holds a
 RabbitMQ credential: `apps/ask-aithena-app/lib/stomp-auth-relay.js` injects the
-STOMP login server-side.
+STOMP login server-side. Its frame gate also limits what an anonymous browser can
+do with that session:
+- The first frame must be CONNECT; the relay rebuilds it.
+- After that, only SUBSCRIBE to `/exchange/ask-aithena-exchange/session.<id>` (no
+  wildcards) and UNSUBSCRIBE/ACK/NACK/DISCONNECT are passed.
+- Anything else closes the socket.
+
+Never let a second CONNECT reach the broker: it crashes the connection process,
+and the crash report logs the first CONNECT's passcode.
 
 ## Files
 
