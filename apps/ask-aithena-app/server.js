@@ -11,6 +11,16 @@ const { parse } = require('url');
 const next = require('next');
 const httpProxy = require('http-proxy');
 const fs = require('fs');
+const path = require('path');
+
+// Try to load next.config.js
+let nextConfig = {};
+try {
+    nextConfig = require('./next.config.js');
+    console.log('✓ Loaded next.config.js with basePath:', nextConfig.basePath);
+} catch (e) {
+    console.warn('⚠ Could not load next.config.js:', e.message);
+}
 
 // Load runtime configuration
 function loadRuntimeConfig() {
@@ -32,7 +42,8 @@ function loadRuntimeConfig() {
     return {
         appEnv: process.env.APP_ENV || 'production',
         internalApiUrl: process.env.INTERNAL_API_URL || 'http://localhost:8000',
-        internalRabbitmqWsUrl: process.env.INTERNAL_RABBITMQ_WS_URL || 'ws://localhost:15674/ws'
+        internalRabbitmqWsUrl: process.env.INTERNAL_RABBITMQ_WS_URL || 'ws://localhost:15674/ws',
+        rabbitmqWsUrl: process.env.RUNTIME_RABBITMQ_WS_URL || process.env.NEXT_PUBLIC_RABBITMQ_WS_URL
     };
 }
 
@@ -51,7 +62,12 @@ const hostname = dev ? 'localhost' : '0.0.0.0';
 const port = parseInt(process.env.PORT || '3000', 10);
 
 // Initialize Next.js
-const app = next({ dev, hostname, port });
+const app = next({ 
+    dev, 
+    hostname, 
+    port,
+    conf: nextConfig 
+});
 const handle = app.getRequestHandler();
 
 // Log configuration
@@ -66,42 +82,21 @@ console.log('Public paths: /api → API proxy, /rabbitmq/ws → WebSocket proxy'
 const wsProxy = httpProxy.createProxyServer({
     ws: true,
     changeOrigin: true,
+    target: runtimeConfig.internalRabbitmqWsUrl,
     // Timeout configurations
     proxyTimeout: 3600000, // 1 hour
     timeout: 3600000, // 1 hour
 });
 
-// Track retry attempts for WebSocket connections
-const retryAttempts = new Map();
-
-// Handle proxy errors with retry logic
-wsProxy.on('error', function(err, req, res, socket) {
-    const requestId = req.headers['sec-websocket-key'] || 'unknown';
-    const attempts = retryAttempts.get(requestId) || 0;
-    
-    // Only log connection refused errors after all retries exhausted
-    if (err.code === 'ECONNREFUSED') {
-        if (attempts < 4) {
-            // Transient error - don't log, will retry
-            return;
-        }
-        console.error('[WebSocket] Connection refused after all retries:', {
-            error: err.message,
-            attempts: attempts,
-            target: runtimeConfig.internalRabbitmqWsUrl
-        });
-    } else {
-        // Log other errors immediately
-        console.error('[WebSocket] Proxy error:', {
-            error: err.message,
-            code: err.code,
-            url: req?.url,
-            target: runtimeConfig.internalRabbitmqWsUrl
-        });
-    }
-    
-    // Clean up retry tracking
-    retryAttempts.delete(requestId);
+// Handle proxy errors
+wsProxy.on('error', function(err, req, res) {
+    console.error('WebSocket proxy error:', {
+        error: err.message,
+        code: err.code,
+        url: req?.url,
+        target: runtimeConfig.internalRabbitmqWsUrl,
+        stack: err.stack
+    });
     
     if (res && res.writeHead && !res.headersSent) {
         res.writeHead(504, {
@@ -111,11 +106,6 @@ wsProxy.on('error', function(err, req, res, socket) {
             error: 'Gateway Timeout',
             message: 'Failed to connect to RabbitMQ service'
         }));
-    }
-    
-    // Close socket if available
-    if (socket && !socket.destroyed) {
-        socket.destroy();
     }
 });
 
@@ -158,91 +148,59 @@ app.prepare().then(() => {
         }
     });
 
-    // Helper function to proxy WebSocket with retry logic
-    function proxyWebSocketWithRetry(req, socket, head, targetUrl, attempt = 0) {
-        const requestId = req.headers['sec-websocket-key'] || 'unknown';
-        const maxRetries = 4;
-        const baseDelay = 100; // Start with 100ms
-        
-        // Track attempt count
-        retryAttempts.set(requestId, attempt);
-        
-        // Create a one-time error handler for this specific attempt
-        const errorHandler = function(err) {
-            if (err.code === 'ECONNREFUSED' && attempt < maxRetries) {
-                // Calculate exponential backoff delay
-                const delay = baseDelay * Math.pow(2, attempt);
-                
-                console.log(`[WebSocket] Connection refused, retrying in ${delay}ms (attempt ${attempt + 1}/${maxRetries})`);
-                
-                // Retry after delay
-                setTimeout(() => {
-                    proxyWebSocketWithRetry(req, socket, head, targetUrl, attempt + 1);
-                }, delay);
-            } else {
-                // Max retries reached or different error - let the main error handler deal with it
-                // The error will bubble up to the wsProxy.on('error') handler
-            }
-        };
-        
-        // Remove any previous error listeners to avoid duplicates
-        wsProxy.removeAllListeners('error');
-        
-        // Add error handler for this attempt
-        wsProxy.once('error', errorHandler);
-        
-        // Attempt the proxy connection
-        try {
-            wsProxy.ws(req, socket, head, {
-                target: targetUrl
-            });
-            
-            // If successful, clean up retry tracking
-            if (attempt > 0) {
-                console.log(`[WebSocket] Connection successful after ${attempt} retries`);
-            }
-            retryAttempts.delete(requestId);
-        } catch (err) {
-            console.error('[WebSocket] Error initiating proxy:', err);
-            socket.destroy();
-            retryAttempts.delete(requestId);
-        }
-    }
-
     // Handle WebSocket upgrade requests
     server.on('upgrade', function (req, socket, head) {
         const parsedUrl = parse(req.url);
+        
+        console.log('Upgrade request received for:', parsedUrl.pathname);
         
         // Proxy WebSocket connections to internal RabbitMQ service
         // Handle both direct path and ingress-prefixed path
         if (parsedUrl.pathname === '/rabbitmq/ws' || 
             parsedUrl.pathname === '/askaithena/rabbitmq/ws' ||
+            parsedUrl.pathname === '/askaithena/api/rabbitmq/ws' ||
             parsedUrl.pathname.endsWith('/rabbitmq/ws')) {
             console.log('Upgrading WebSocket connection to internal RabbitMQ:', runtimeConfig.internalRabbitmqWsUrl);
             console.log('Original path:', parsedUrl.pathname);
             console.log('Headers:', req.headers);
             
-            // Add error handler to socket before proxying
-            socket.on('error', function(err) {
-                console.error('Socket error during WebSocket upgrade:', err);
+            // Forward the request to RabbitMQ
+            // IMPORTANT: Rewrite request URL to match what RabbitMQ expects (usually /ws)
+            
+            let targetRoot = '';
+            let targetPath = '/ws';
+            let targetHost = 'rabbitmq-service';
+
+            try {
+                const urlObj = new URL(runtimeConfig.internalRabbitmqWsUrl);
+                // Construct the root URL (protocol + // + host)
+                targetRoot = `${urlObj.protocol}//${urlObj.host}`;
+                targetPath = urlObj.pathname || '/ws';
+                targetHost = urlObj.host;
+            } catch (e) {
+                console.warn('Could not parse internalRabbitmqWsUrl, using defaults');
+                targetRoot = 'ws://rabbitmq-service:15674';
+            }
+            
+            console.log(`Rewriting request URL from ${req.url} to ${targetPath}`);
+            console.log(`Proxying to target root: ${targetRoot}`);
+            
+            req.url = targetPath;
+            
+            wsProxy.ws(req, socket, head, {
+                target: targetRoot,
+                headers: {
+                    'Host': targetHost,
+                    'Origin': `http://${targetHost}` 
+                },
+                xfwd: true,
+                changeOrigin: true
+            }, function(err) {
+                if (err) {
+                    console.error('Error during WebSocket proxy:', err);
+                    socket.end();
+                }
             });
-            
-            // The target should be the base URL without the /ws path
-            // because the request already has /rabbitmq/ws which we'll rewrite to /ws
-            const targetUrl = runtimeConfig.internalRabbitmqWsUrl.replace('/ws', '');
-            
-            // Rewrite the path from /rabbitmq/ws to /ws for RabbitMQ
-            req.url = '/ws';
-            
-            console.log('Proxying WebSocket with rewritten path:', {
-                originalPath: parsedUrl.pathname,
-                newPath: req.url,
-                target: targetUrl
-            });
-            
-            // Forward the request to RabbitMQ with retry logic
-            proxyWebSocketWithRetry(req, socket, head, targetUrl);
-            console.log('WebSocket proxy initiated successfully');
         } else {
             console.log('Unknown WebSocket path:', parsedUrl.pathname);
             socket.destroy();
