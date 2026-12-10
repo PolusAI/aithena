@@ -1,0 +1,11 @@
+# Hotfix overlay on the exact clinical-aithena-api build running in the cluster
+# (polusai/ctaithena-api:latest as of 2026-12-09, digest pinned below).
+# Only change: rabbit.py redacts the RabbitMQ password from log lines.
+# Remove once polusai/ctaithena-api is rebuilt from source containing that fix.
+FROM docker.io/polusai/ctaithena-api@sha256:d18a4c0d2432bef6cce1099f76de2c152f0ee78a60ef53654696519ef0a18c15
+ARG PKG=/usr/local/lib/python3.12/site-packages/polus/aithena/clinical_aithena
+USER root
+COPY src/polus/aithena/clinical_aithena/rabbit.py ${PKG}/rabbit.py
+RUN python3 -c "from polus.aithena.clinical_aithena import rabbit as r; \
+assert r.redact_url('amqps://u:p@h:5671/') == 'amqps://u:***@h:5671/'; print('redaction OK')"
+USER apiuser
