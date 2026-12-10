@@ -1,13 +1,13 @@
 apiVersion: v1
+data:
+  APP_ENV: production
+  INTERNAL_API_URL: http://ask-aithena-agent-service:8000
+  INTERNAL_RABBITMQ_WS_URL: wss://rabbitmq-service:15673/ws
+  NEXT_PUBLIC_API_URL: /askaithena/api
+  NEXT_PUBLIC_RABBITMQ_WS_URL: /askaithena/api/rabbitmq/ws
+  RUNTIME_RABBITMQ_WS_URL: /askaithena/api/rabbitmq/ws
 kind: ConfigMap
 metadata:
   name: ask-aithena-app-config
-data:
-  # Environment setting
-  APP_ENV: production
-  # Internal service URLs (for server-side)
-  API_URL: http://ask-aithena-agent-service:8000
-  RABBITMQ_WS_URL: ws://rabbitmq-service:15674/ws
-  # Public URLs (for client-side)
-  NEXT_PUBLIC_API_URL: /api
-  NEXT_PUBLIC_RABBITMQ_WS_URL: /askaithena/rabbitmq/ws
+  namespace: box
+

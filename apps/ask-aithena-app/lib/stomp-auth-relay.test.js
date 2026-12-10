@@ -195,3 +195,33 @@ test('relay closes client with 1008 on malformed CONNECT and forwards nothing', 
     assert.equal(code, 1008);
     assert.ok(!up.received.some((r) => r.text && r.text.includes('guest')));
 });
+
+test('delivers an upstream ERROR frame sent right before upstream closes', { timeout: 3000 }, async (t) => {
+    const server = http.createServer();
+    const wss = new WebSocketServer({ noServer: true, handleProtocols: (set) => [...set][0] });
+    server.on('upgrade', (req, socket, head) => wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws)));
+    wss.on('connection', (ws) => {
+        ws.on('message', (data) => {
+            const text = data.toString();
+            if (text.startsWith('CONNECT')) ws.send('CONNECTED\nversion:1.2\n\n\0');
+            if (text.startsWith('SEND')) {
+                ws.send('ERROR\nmessage:access_refused\n\n\0');
+                ws.close(1000);
+            }
+        });
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const relay = await startRelay(`ws://127.0.0.1:${server.address().port}/ws`);
+    t.after(() => { relay.close(); wss.close(); server.close(); });
+
+    const client = new WebSocket(relay.url, ['v12.stomp']);
+    const got = [];
+    client.on('message', (d) => got.push(d.toString().split('\n')[0]));
+    await once(client, 'open');
+    client.send('CONNECT\naccept-version:1.2\n\n\0');
+    await waitFor(() => got.includes('CONNECTED'));
+    client.send('SEND\ndestination:/exchange/x/y\n\nhi\0');
+    await once(client, 'close');
+    assert.deepEqual(got, ['CONNECTED', 'ERROR']);
+});

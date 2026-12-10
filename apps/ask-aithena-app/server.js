@@ -9,7 +9,7 @@ try {
 const http = require('http');
 const { parse } = require('url');
 const next = require('next');
-const httpProxy = require('http-proxy');
+const { createStompAuthRelay } = require('./lib/stomp-auth-relay');
 const fs = require('fs');
 const path = require('path');
 
@@ -68,6 +68,11 @@ const app = next({
     port,
     conf: nextConfig 
 });
+// Next 14.x's custom server attaches its own 'upgrade' listener to the HTTP server on the
+// first request and ends every upgrade it does not own, which kills relayed STOMP
+// sockets right after the handshake. This server owns all WebSocket upgrades (unknown
+// paths are destroyed below; no HMR in production), so mark Next's setup as done.
+app.didWebSocketSetup = true;
 const handle = app.getRequestHandler();
 
 // Log configuration
@@ -76,60 +81,26 @@ console.log('NODE_ENV:', process.env.NODE_ENV);
 console.log('APP_ENV:', process.env.APP_ENV);
 console.log('Internal API URL:', runtimeConfig.internalApiUrl);
 console.log('Internal RabbitMQ WS URL:', runtimeConfig.internalRabbitmqWsUrl);
-console.log('Public paths: /api → API proxy, /rabbitmq/ws → WebSocket proxy');
+console.log('Public paths: /api → API proxy, /rabbitmq/ws → STOMP relay');
 
-// Create a proxy server for WebSocket connections
-const wsProxy = httpProxy.createProxyServer({
-    ws: true,
-    changeOrigin: true,
-    target: runtimeConfig.internalRabbitmqWsUrl,
-    // Timeout configurations
-    proxyTimeout: 3600000, // 1 hour
-    timeout: 3600000, // 1 hour
-});
-
-// Handle proxy errors
-wsProxy.on('error', function(err, req, res) {
-    console.error('WebSocket proxy error:', {
-        error: err.message,
-        code: err.code,
-        url: req?.url,
-        target: runtimeConfig.internalRabbitmqWsUrl,
-        stack: err.stack
-    });
-    
-    if (res && res.writeHead && !res.headersSent) {
-        res.writeHead(504, {
-            'Content-Type': 'application/json'
-        });
-        res.end(JSON.stringify({
-            error: 'Gateway Timeout',
-            message: 'Failed to connect to RabbitMQ service'
-        }));
+// Browser <-> RabbitMQ Web-STOMP relay. The browser sends no credentials; the relay
+// injects STOMP_LOGIN/STOMP_PASSCODE into the CONNECT frame server-side.
+const stompLogin = process.env.STOMP_LOGIN;
+const stompPasscode = process.env.STOMP_PASSCODE;
+if (!stompLogin || !stompPasscode) {
+    if (!dev) {
+        throw new Error('STOMP_LOGIN and STOMP_PASSCODE must be set (Secret ask-aithena-app-rabbitmq)');
     }
+    console.warn('⚠ STOMP_LOGIN/STOMP_PASSCODE not set; RabbitMQ will reject the STOMP CONNECT');
+}
+const caFile = process.env.RABBITMQ_CA_FILE;
+const stompRelay = createStompAuthRelay({
+    upstreamUrl: runtimeConfig.internalRabbitmqWsUrl,
+    login: stompLogin || '',
+    passcode: stompPasscode || '',
+    ca: caFile ? fs.readFileSync(caFile) : undefined,
 });
-
-// Log successful WebSocket connections
-wsProxy.on('open', function(proxySocket) {
-    console.log('WebSocket connection opened to RabbitMQ');
-});
-
-wsProxy.on('close', function(res, socket, head) {
-    console.log('WebSocket connection closed');
-});
-
-// Log WebSocket proxy requests
-wsProxy.on('proxyReqWs', function(proxyReq, req, socket, options, head) {
-    console.log('WebSocket proxy request:', {
-        url: req.url,
-        target: runtimeConfig.internalRabbitmqWsUrl,
-        headers: req.headers
-    });
-    
-    socket.on('error', function(err) {
-        console.error('WebSocket socket error:', err);
-    });
-});
+console.log('STOMP relay upstream:', runtimeConfig.internalRabbitmqWsUrl, caFile ? `(CA ${caFile})` : '(system CA)');
 
 app.prepare().then(() => {
     const server = http.createServer(async (req, res) => {
@@ -160,47 +131,9 @@ app.prepare().then(() => {
             parsedUrl.pathname === '/askaithena/rabbitmq/ws' ||
             parsedUrl.pathname === '/askaithena/api/rabbitmq/ws' ||
             parsedUrl.pathname.endsWith('/rabbitmq/ws')) {
-            console.log('Upgrading WebSocket connection to internal RabbitMQ:', runtimeConfig.internalRabbitmqWsUrl);
-            console.log('Original path:', parsedUrl.pathname);
-            console.log('Headers:', req.headers);
-            
-            // Forward the request to RabbitMQ
-            // IMPORTANT: Rewrite request URL to match what RabbitMQ expects (usually /ws)
-            
-            let targetRoot = '';
-            let targetPath = '/ws';
-            let targetHost = 'rabbitmq-service';
-
-            try {
-                const urlObj = new URL(runtimeConfig.internalRabbitmqWsUrl);
-                // Construct the root URL (protocol + // + host)
-                targetRoot = `${urlObj.protocol}//${urlObj.host}`;
-                targetPath = urlObj.pathname || '/ws';
-                targetHost = urlObj.host;
-            } catch (e) {
-                console.warn('Could not parse internalRabbitmqWsUrl, using defaults');
-                targetRoot = 'ws://rabbitmq-service:15674';
-            }
-            
-            console.log(`Rewriting request URL from ${req.url} to ${targetPath}`);
-            console.log(`Proxying to target root: ${targetRoot}`);
-            
-            req.url = targetPath;
-            
-            wsProxy.ws(req, socket, head, {
-                target: targetRoot,
-                headers: {
-                    'Host': targetHost,
-                    'Origin': `http://${targetHost}` 
-                },
-                xfwd: true,
-                changeOrigin: true
-            }, function(err) {
-                if (err) {
-                    console.error('Error during WebSocket proxy:', err);
-                    socket.end();
-                }
-            });
+            // Relay to RabbitMQ with server-side STOMP credentials (no header logging:
+            // request headers carry session cookies).
+            stompRelay.handleUpgrade(req, socket, head);
         } else {
             console.log('Unknown WebSocket path:', parsedUrl.pathname);
             socket.destroy();
