@@ -8,7 +8,8 @@
         "dev:turbo": "next dev --turbo",
         "build": "next build",
         "start": "NODE_ENV=production node server.js",
-        "lint": "next lint"
+        "lint": "next lint",
+    "test:server": "node --test lib/*.test.js"
     },
     "dependencies": {
         "@heroicons/react": "^2.2.0",

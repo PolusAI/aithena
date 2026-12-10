@@ -1,0 +1,63 @@
+# Internal CA for in-cluster TLS (RabbitMQ AMQPS / Web-STOMP over TLS).
+# Chain: selfsigned-bootstrap -> aithena-internal-ca (10y CA) -> rabbitmq-tls (2y server cert).
+# Clients trust the CA via ConfigMap `aithena-internal-ca` (see sync-ca.sh), never via
+# the `rabbitmq-tls` Secret (which holds the server private key).
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: aithena-internal-ca
+  namespace: cert-manager        # cert-manager's --cluster-resource-namespace
+spec:
+  isCA: true
+  commonName: aithena-internal-ca
+  subject:
+    organizations: ["Aithena internal"]
+  secretName: aithena-internal-ca
+  duration: 87600h               # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    kind: ClusterIssuer
+    name: selfsigned-bootstrap
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: aithena-internal-ca
+spec:
+  ca:
+    secretName: aithena-internal-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rabbitmq-tls
+  namespace: box
+spec:
+  secretName: rabbitmq-tls
+  commonName: rabbitmq-service.box.svc.cluster.local
+  dnsNames:
+    - rabbitmq-service
+    - rabbitmq-service.box
+    - rabbitmq-service.box.svc
+    - rabbitmq-service.box.svc.cluster.local
+  duration: 17520h               # 2 years
+  renewBefore: 720h              # 30 days; RabbitMQ needs a restart to pick up the renewed cert
+  usages: ["server auth", "digital signature", "key encipherment"]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    kind: ClusterIssuer
+    name: aithena-internal-ca
+    group: cert-manager.io

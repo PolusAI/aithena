@@ -115,10 +115,9 @@ class RabbitMQService {
             // Create a new STOMP client
             this.client = new Client({
                 brokerURL: wsUrl,
-                connectHeaders: {
-                    login: 'guest',
-                    passcode: 'guest',
-                },
+                // No credentials here: the Node server (lib/stomp-auth-relay.js) injects the
+                // RabbitMQ STOMP login/passcode server-side, so they never reach the browser.
+                connectHeaders: {},
                 debug: function (str: string) {
                     // Only log STOMP debug in development
                     if (process.env.NODE_ENV === 'development') {

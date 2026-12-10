@@ -43,8 +43,8 @@ ask-aithena-agent-chart:
     port: 8000
     nodePort: 32135
   rabbitmq:
-    defaultUser: guest
-    defaultPass: guest
+    defaultUser: ""   # set explicitly; never guest
+    defaultPass: ""   # set explicitly (e.g. --set from a Secret)
   persistence:
     enabled: true
     storageClassName: standard
@@ -79,7 +79,7 @@ ask-aithena-agent-chart:
     litellm:
       url: "http://ask-aithena-litellm-chart-service:4000/v1"
     rabbitmq:
-      url: "amqp://guest:guest@ask-aithena-rabbitmq-chart-internal:5672/"
+      url: ""   # amqp(s)://<user>:<password>@ask-aithena-rabbitmq-chart-internal:<port>/
     database:
       embeddingTable: "openalex.abstract_embeddings_arctic"
     prompts:
@@ -275,8 +275,8 @@ rabbitmq-chart:
     tag: "4.1.2-management"
     pullPolicy: IfNotPresent
   rabbitmq:
-    defaultUser: guest
-    defaultPass: guest
+    defaultUser: ""   # set explicitly; never guest
+    defaultPass: ""   # set explicitly (e.g. --set from a Secret)
   service:
     external:
       enabled: true

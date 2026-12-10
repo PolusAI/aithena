@@ -130,7 +130,7 @@ The following table lists the configurable parameters of the Ask AiThena Agent c
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `env.rabbitmq.url` | RabbitMQ URL | `amqp://guest:guest@rabbitmq-service:5672/` |
+| `env.rabbitmq.url` | RabbitMQ URL (required; no default credentials) | `""` |
 | `env.redis.url` | Redis URL | `redis://redis-service:6379` |
 | `env.redis.sessionExpirationSeconds` | Session expiration time | `3600` |
 | `env.arctic.host` | Arctic service host | `arctic-direct-0-svc` |

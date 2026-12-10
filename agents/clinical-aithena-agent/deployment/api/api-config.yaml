@@ -18,8 +18,7 @@ data:
   # Example: "https://app.example.com,https://www.example.com"
   CORS_ORIGINS: "*"
   
-  # RabbitMQ (reuse shared instance in box namespace)
-  RABBITMQ_URL: "amqp://guest:guest@rabbitmq-service.box.svc.cluster.local:5672/"
+  # RabbitMQ: RABBITMQ_URL comes from Secret clinical-aithena-api-rabbitmq (see api-deployment.yaml)
   
   # LLM Configuration (reuse shared LiteLLM proxy in box namespace)
   LLM_MODEL: "gpt-4.1"

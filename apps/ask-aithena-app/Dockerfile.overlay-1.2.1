@@ -1,0 +1,19 @@
+# Hotfix overlay on the running camilovelezr/ask-aithena-app:1.2.1 (its source is not in
+# this repo). Changes:
+#   - server.js: browser Web-STOMP WebSocket goes through lib/stomp-auth-relay.js, which
+#     injects STOMP_LOGIN/STOMP_PASSCODE server-side (wss upstream, CA via RABBITMQ_CA_FILE)
+#   - compiled client: hardcoded connectHeaders {login:"guest",passcode:"guest"} removed
+# Remove once 1.2.x is rebuilt from source that contains these changes.
+FROM camilovelezr/ask-aithena-app:1.2.1
+USER root
+COPY server.js /app/server.js
+COPY lib/stomp-auth-relay.js /app/lib/stomp-auth-relay.js
+RUN set -e; \
+    files=$(grep -rl 'passcode:"guest"' /app/.next || true); \
+    [ -n "$files" ] || { echo "expected guest creds in compiled chunks, found none"; exit 1; }; \
+    for f in $files; do sed -i 's/connectHeaders:{login:"guest",passcode:"guest"}/connectHeaders:{}/g' "$f"; done; \
+    if grep -rq 'passcode:"guest"' /app/.next; then echo "guest creds still present"; exit 1; fi; \
+    node -e "require('/app/lib/stomp-auth-relay.js'); require('ws'); console.log('relay module loads')"; \
+    node --check /app/server.js; \
+    chown -R nextjs:nodejs /app/lib /app/server.js
+USER nextjs

@@ -1,0 +1,30 @@
+# Only the Aithena namespaces may reach RabbitMQ, and only on its TLS ports.
+# Everything else (5672/15674 plaintext, 61613 STOMP, 25672 clustering, other
+# namespaces) is denied. Kubelet probes and port-forward are unaffected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq-ingress
+  namespace: box
+spec:
+  podSelector:
+    matchLabels:
+      app: rabbitmq
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: box
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: clinical-aithena
+    ports:
+    - { protocol: TCP, port: 5671 }    # AMQPS
+    - { protocol: TCP, port: 15673 }   # Web-STOMP over TLS
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: box
+    ports:
+    - { protocol: TCP, port: 15672 }   # management API/UI (port-forward for admin)

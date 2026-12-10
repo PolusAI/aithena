@@ -10,11 +10,26 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import AsyncIterator, Optional
+from urllib.parse import urlsplit, urlunsplit
 
 import aio_pika
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+
+
+def redact_url(url: str) -> str:
+    """Return *url* with its password replaced by ``***`` (safe for logs)."""
+    parts = urlsplit(url)
+    if not parts.password:
+        return url
+    netloc = parts.netloc.replace(f":{parts.password}@", ":***@", 1)
+    return urlunsplit(parts._replace(netloc=netloc))
+
+
+def _scrub(text: str, url: str) -> str:
+    password = urlsplit(url).password
+    return text.replace(password, "***") if password else text
 
 # Exchange / routing constants
 EXCHANGE_NAME = "clinical-aithena-exchange"
@@ -86,13 +101,15 @@ class RabbitMQPublisher:
                 aio_pika.ExchangeType.TOPIC,
                 durable=True,
             )
-            logger.info("RabbitMQ publisher connected to %s", url)
-        except Exception:
+            logger.info("RabbitMQ publisher connected to %s", redact_url(url))
+        except Exception as exc:
+            # No exc_info: the exception text can embed the URL (and password).
             logger.warning(
                 "RabbitMQ publisher failed to connect to %s – "
-                "status updates will be unavailable",
-                url,
-                exc_info=True,
+                "status updates will be unavailable (%s: %s)",
+                redact_url(url),
+                type(exc).__name__,
+                _scrub(str(exc), url),
             )
             # Reset state so is_connected returns False
             self._connection = None
